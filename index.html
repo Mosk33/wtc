@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0078d4">
+  <meta name="description" content="Calculate exit time, break requirements, and Flex impact.">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <title>Work Time Calculator</title>
+  <style>
+    :root{font-family:"Segoe UI",Arial,sans-serif;color:#242424;background:#f5f6f8;color-scheme:light dark}
+    *{box-sizing:border-box} body{max-width:720px;margin:32px auto;padding:16px;background:#f5f6f8;color:#242424}
+    .card{background:#fff;padding:24px;border-radius:14px;box-shadow:0 3px 14px #0002} h1{margin:0 0 8px;text-align:center}
+    .sub{color:#666;text-align:center;margin:0 0 22px} h2{font-size:19px;margin:24px 0 8px} label{display:block;font-weight:600;margin:12px 0 5px}
+    input,select{width:100%;padding:11px;border:1px solid #888;border-radius:7px;background:#fff;color:#222;font:inherit}
+    button{padding:11px 15px;border:0;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}.primary{background:#0078d4;color:#fff}.secondary{background:#e8e8e8;color:#222}.danger{background:#fde7e9;color:#b10e1e}
+    .row{display:flex;gap:10px;margin-top:16px}.row button{flex:1}.break{margin-top:12px;padding:14px;border:1px solid #ddd;border-radius:9px;background:#fafafa}
+    .break-head{display:flex;justify-content:space-between;align-items:center}.break-head h3{margin:0}.times{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .result{display:none;margin-top:22px;padding:18px;border-radius:10px;background:#eef6ff}.grid{display:grid;grid-template-columns:1fr auto;gap:8px 16px}.grid strong{text-align:right}
+    .main{margin:18px 0;padding:16px;text-align:center;background:#fff;border-radius:9px}.main .time{font-size:36px;font-weight:700;color:#107c10}
+    .limits{display:grid;grid-template-columns:1fr 1fr;gap:12px}.limit{padding:14px;background:#fff;border-radius:9px}.limit-time{font-size:24px;font-weight:700}.nine{color:#ca5010}.hard{color:#c50f1f}
+    .message{margin-top:14px;padding:12px;border-radius:8px;line-height:1.45}.ok{background:#f1faf1;color:#0b5a0b}.warn{background:#fff4ce;color:#7a3200}.error{background:#fde7e9;color:#8b0a15}
+    .rule{margin-top:18px;padding:12px;border-left:4px solid #0078d4;background:#f3f8fc;line-height:1.45}.install{display:none;margin:0 auto 18px;width:100%}
+    @media(max-width:520px){body{margin:0;padding:10px}.card{padding:18px}.times,.limits{grid-template-columns:1fr}.row{flex-direction:column}}
+    @media(prefers-color-scheme:dark){:root,body{background:#181818;color:#f5f5f5}.card,.break{background:#242424}.sub{color:#bbb}input,select{background:#333;color:#fff;border-color:#777}.secondary{background:#444;color:#fff}.result{background:#18344c}.main,.limit{background:#242424}.rule{background:#163149}.ok{background:#153b20;color:#b8f1c2}.warn{background:#4b3310;color:#ffe5a0}}
+  </style>
+</head>
+<body>
+<main class="card">
+  <h1>🕒 Work Time Calculator</h1>
+  <p class="sub">Exit time, break rules, and Flex impact</p>
+  <button type="button" id="installBtn" class="primary install">Install app</button>
+  <label for="startTime">Work start</label><input type="time" id="startTime">
+  <h2>Breaks</h2><div id="breaks"></div>
+  <button type="button" id="addBreak" class="secondary">+ Add break</button>
+  <h2>Today's target</h2>
+  <label for="extra">Additional work beyond 8h12</label>
+  <select id="extra">
+    <option value="0">No additional time — 8h12 total</option><option value="15">+15 min — 8h27</option><option value="30">+30 min — 8h42</option>
+    <option value="45">+45 min — 8h57</option><option value="48">+48 min — 9h00</option><option value="60">+1h — 9h12</option>
+    <option value="90">+1h30 — 9h42</option><option value="120">+2h — 10h12 maximum</option>
+  </select>
+  <div class="row"><button type="button" id="calculate" class="primary">Calculate</button><button type="button" id="reset" class="secondary">Reset</button></div>
+  <div class="rule"><strong>Rule:</strong> up to and including 9h00 of work requires at least 30 minutes of breaks. More than 9h00 requires at least 1 hour. The hard limit is 10h12 of actual work.</div>
+  <section id="result" class="result" aria-live="polite">
+    <div class="grid"><span>Planned work:</span><strong id="planned"></strong><span>Total breaks:</span><strong id="totalBreaks"></strong><span>Required break:</span><strong id="required"></strong><span>Missing break:</span><strong id="missing"></strong><span>Credited work:</span><strong id="credited"></strong><span>Flex balance:</span><strong id="flex"></strong></div>
+    <div class="main"><div>Planned exit time</div><div class="time" id="exit"></div></div>
+    <div class="limits"><div class="limit"><div>9h work threshold</div><div class="limit-time nine" id="nine"></div></div><div class="limit"><div>10h12 hard limit</div><div class="limit-time hard" id="hard"></div></div></div>
+    <div id="message" class="message"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const STANDARD=492,NINE=540,MAX=612; let nextId=1; const $=id=>document.getElementById(id);
+function mins(v){if(!v)return null;const [h,m]=v.split(":").map(Number);return h*60+m}
+function clock(v){v=((Math.round(v)%1440)+1440)%1440;return `${String(Math.floor(v/60)).padStart(2,"0")}:${String(v%60).padStart(2,"0")}`}
+function dur(v){v=Math.round(v);const s=v<0?"-":"",a=Math.abs(v);return `${s}${Math.floor(a/60)}h ${String(a%60).padStart(2,"0")}m`}
+function signed(v){return `${v>=0?"+":"-"}${dur(Math.abs(v))}`}
+function renumber(){document.querySelectorAll(".break").forEach((b,i)=>b.querySelector("h3").textContent=`Break ${i+1}`)}
+function addBreak(){const id=nextId++,d=document.createElement("div");d.className="break";d.innerHTML=`<div class="break-head"><h3></h3><button type="button" class="danger">Remove</button></div><div class="times"><div><label for="bs${id}">Break start</label><input type="time" id="bs${id}" class="bs"></div><div><label for="be${id}">Break end</label><input type="time" id="be${id}" class="be"></div></div>`;d.querySelector("button").addEventListener("click",()=>{d.remove();renumber();$("result").style.display="none"});$("breaks").appendChild(d);renumber()}
+function readBreaks(start){const arr=[];for(const [i,b] of [...document.querySelectorAll(".break")].entries()){const sv=b.querySelector(".bs").value,ev=b.querySelector(".be").value;if(!sv&&!ev)continue;if(!sv||!ev)throw Error(`Complete both times for Break ${i+1}.`);const s=mins(sv),e=mins(ev);if(e<=s)throw Error(`Break ${i+1} must end after it starts.`);if(s<start)throw Error(`Break ${i+1} cannot start before work.`);arr.push({s,e,d:e-s})}arr.sort((a,b)=>a.s-b.s);for(let i=1;i<arr.length;i++)if(arr[i].s<arr[i-1].e)throw Error("Breaks cannot overlap.");return arr}
+function before(bs,exit){return bs.reduce((t,b)=>t+(b.s<exit?Math.max(0,Math.min(b.e,exit)-b.s):0),0)}
+function exitFor(start,work,bs){let e=start+work;for(let i=0;i<bs.length+2;i++){const n=start+work+before(bs,e);if(n===e)break;e=n}return e}
+function showError(msg){$("result").style.display="block";for(const id of ["planned","totalBreaks","required","missing","credited","flex","exit","nine","hard"])$(id).textContent="—";$("message").className="message error";$("message").textContent=msg}
+function calculate(){try{const start=mins($("startTime").value);if(start===null)throw Error("Enter your work start time.");const bs=readBreaks(start),total=bs.reduce((s,b)=>s+b.d,0),work=STANDARD+Number($("extra").value);if(work>MAX)throw Error("The target exceeds the 10h12 hard limit.");const required=work>NINE?60:30,missing=Math.max(0,required-total),credited=work-missing,flex=credited-STANDARD;$("planned").textContent=dur(work);$("totalBreaks").textContent=dur(total);$("required").textContent=dur(required);$("missing").textContent=dur(missing);$("credited").textContent=dur(credited);$("flex").textContent=signed(flex);$("exit").textContent=clock(exitFor(start,work,bs));$("nine").textContent=clock(exitFor(start,NINE,bs));$("hard").textContent=clock(exitFor(start,MAX,bs));const m=$("message");if(work>NINE&&missing){m.className="message warn";m.textContent=`More than 9h00 requires 1h00 of breaks. ${dur(missing)} would be deducted from credited time.`}else if(missing){m.className="message warn";m.textContent=`At least 30 minutes of breaks is required. ${dur(missing)} is missing.`}else{m.className="message ok";m.textContent=work>NINE?"The entered breaks satisfy the 1-hour requirement.":"The entered breaks satisfy the minimum requirement."}$("result").style.display="block"}catch(e){showError(e.message)}}
+function reset(){$("startTime").value="";$("extra").value="0";$("breaks").innerHTML="";nextId=1;addBreak();$("result").style.display="none"}
+$("addBreak").addEventListener("click",addBreak);$("calculate").addEventListener("click",calculate);$("reset").addEventListener("click",reset);addBreak();
+let deferredPrompt=null;window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;$("installBtn").style.display="block"});$("installBtn").addEventListener("click",async()=>{if(!deferredPrompt)return;deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$("installBtn").style.display="none"});window.addEventListener("appinstalled",()=>{$("installBtn").style.display="none"});
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./service-worker.js").catch(console.error));
+</script>
+</body>
+</html>
